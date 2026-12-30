@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -25,11 +27,17 @@ URL = "https://pixelcaster.com/aramark/yosemite-ski.jpg"
 USER_AGENT = "webcam-capture/1.0"
 DEFAULT_DIR = Path.home() / ".local/share/badger-snow/frames"
 MIN_JPEG_BYTES = 5_000
+ATTEMPTS = 3
+RETRY_SECONDS = 20
 GB = 1024**3
 
 
 class CaptureError(Exception):
     """The frame could not be saved."""
+
+
+class TemporaryError(CaptureError):
+    """Trying again shortly may work, for example while Wi-Fi reconnects after sleep."""
 
 
 def check_disk(root: Path, min_free_gb: float, max_total_gb: float) -> None:
@@ -53,15 +61,30 @@ def is_complete_jpeg(body: bytes) -> bool:
 def write_atomic(path: Path, body: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(body)
+    with tmp.open("wb") as file:
+        file.write(body)
+        file.flush()
+        os.fsync(file.fileno())  # otherwise a power cut can leave an empty file behind
     os.replace(tmp, path)
 
 
 def load_state(path: Path) -> dict:
     try:
-        return json.loads(path.read_text())
+        state = json.loads(path.read_text())
     except (FileNotFoundError, ValueError):
         return {}
+    return state if isinstance(state, dict) else {}
+
+
+def time_taken(last_modified: str | None) -> datetime:
+    """When the frame was taken, in UTC.
+
+    The server's Last-Modified matches the time stamped on the image to within a minute.
+    """
+    try:
+        return parsedate_to_datetime(last_modified).astimezone(timezone.utc)
+    except (TypeError, ValueError, IndexError):  # missing or malformed
+        return datetime.now(timezone.utc)
 
 
 def capture(
@@ -90,24 +113,23 @@ def capture(
     except urllib.error.HTTPError as error:
         if error.code == 304:
             return None
-        raise CaptureError(f"HTTP {error.code} from {url}") from error
-    except OSError as error:  # includes URLError, timeouts and dropped connections
-        raise CaptureError(f"could not fetch {url}: {error}") from error
+        raise TemporaryError(f"HTTP {error.code} from {url}") from error
+    except (OSError, http.client.HTTPException) as error:  # offline, timeout, cut short
+        raise TemporaryError(f"could not fetch {url}: {error}") from error
 
     if not is_complete_jpeg(body):
-        raise CaptureError(f"response is not a complete JPEG ({len(body)} bytes)")
+        raise TemporaryError(f"response is not a complete JPEG ({len(body)} bytes)")
     digest = hashlib.sha256(body).hexdigest()
+    new_state = json.dumps({"etag": etag, "sha256": digest}).encode()
     if digest == state.get("sha256"):
+        write_atomic(state_path, new_state)  # the ETag may have changed
         return None
 
-    # The server's Last-Modified tracks the time stamped on the image to within a minute.
-    if last_modified:
-        taken = parsedate_to_datetime(last_modified).astimezone(timezone.utc)
-    else:
-        taken = datetime.now(timezone.utc)
-    path = root / taken.strftime("%Y/%m/%d/%Y%m%dT%H%M%SZ.jpg")
+    path = root / time_taken(last_modified).strftime("%Y/%m/%d/%Y%m%dT%H%M%SZ.jpg")
+    if path.exists() and path.read_bytes() != body:
+        path = path.with_name(f"{path.stem}-{digest[:8]}.jpg")
     write_atomic(path, body)
-    write_atomic(state_path, json.dumps({"etag": etag, "sha256": digest}).encode())
+    write_atomic(state_path, new_state)
     return path
 
 
@@ -117,13 +139,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-free-gb", type=float, default=10.0)
     parser.add_argument("--max-total-gb", type=float, default=5.0)
     args = parser.parse_args(argv)
-    try:
-        path = capture(args.dir, min_free_gb=args.min_free_gb, max_total_gb=args.max_total_gb)
-    except CaptureError as error:
-        print(f"capture failed: {error}", file=sys.stderr)
-        return 1
-    print(path or "frame unchanged")
-    return 0
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            path = capture(args.dir, min_free_gb=args.min_free_gb, max_total_gb=args.max_total_gb)
+        except CaptureError as error:
+            print(f"capture failed: {error}", file=sys.stderr)
+            if not isinstance(error, TemporaryError) or attempt == ATTEMPTS:
+                return 1
+            time.sleep(RETRY_SECONDS)
+        else:
+            print(path or "frame unchanged")
+            return 0
+    return 1
 
 
 if __name__ == "__main__":

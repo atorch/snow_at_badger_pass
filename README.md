@@ -13,12 +13,13 @@ The webcam page shows `https://pixelcaster.com/aramark/yosemite-ski.jpg`, which 
 every few minutes. Older frames are not served, so a frame that is not saved is lost.
 
 `deploy/install_capture.sh` installs a systemd user timer that saves a frame every 15 minutes
-from 06:00 to 19:45 park time.
+from 05:00 to 20:45 park time.
 
 * Frames go to `~/.local/share/badger-snow/frames`, outside the repo, so `git clean` cannot
   delete them. They are not committed: they belong to the webcam operator.
 * Capture stops if the disk has less than 10 GB free or the frames exceed 5 GB.
 * It only runs while the laptop is awake and you are logged in, so expect gaps.
+* Nothing alerts you if it stops working. Check with `journalctl --user -u badger-capture`.
 * To back up to S3: `aws s3 sync ~/.local/share/badger-snow/frames s3://YOUR-BUCKET/frames`
 * To stop: `deploy/install_capture.sh --uninstall`. This keeps the frames.
 
@@ -36,11 +37,15 @@ I found no public snow depth sensor at Badger Pass itself. These are the closest
 
 Things to know before training on them:
 
-* **Sensors fail in misleading ways.** Without an echo they report 200 inches or more, often
-  during storms. They also freeze for weeks: Gin Flat read exactly 0 all through the winter
-  of 2016, while surveyors at Peregoy Meadows measured more than 50 inches. `cdec.clean_sensor` removes both.
-* **SNODAS errors last all winter.** At Peregoy Meadows it averaged 56 inches too deep in 2011
-  and 24 inches too shallow in 2006. More days from one winter do not average that out.
+* **Sensors fail in misleading ways.** Without an echo they report a huge depth, often during
+  storms. They also freeze: Gin Flat read exactly 0 all through the winter of 2016, while
+  surveyors at Peregoy Meadows measured more than 50 inches. `cdec.clean_sensors` compares the
+  stations with each other to remove most of this, but it cannot catch everything. White Wolf's
+  36 inches on 2015-03-30 is probably wrong, and no other station was reporting that day.
+* **SNODAS errors last all winter.** At Peregoy Meadows it averaged 57 inches too deep in 2011
+  and 32 inches too shallow in 2006. More days from one winter do not average that out.
+* **SNODAS is valid at 06:00 UTC**, which is 22:00 PST the evening before its date. During a
+  storm it can be a day behind the sensors, which matters when labeling daytime frames.
 * **Nothing here checks depth at Badger Pass itself.** Peregoy Meadows is the nearest check.
 
 ## Prediction intervals
@@ -51,19 +56,22 @@ percentiles gives an 80% interval.
 [quantile_regression_example](https://github.com/atorch/quantile_regression_example) shows the
 idea on simulated data where, as with snow depth, the spread of Y grows with X.
 
-`uv run badger-baselines` predicts depth at Peregoy Meadows without images, for 86 surveys in
-22 winters. Each winter is predicted by a model fitted to the others. Units are inches.
+`uv run badger-baselines` predicts depth at Peregoy Meadows without images, for 85 surveys in
+22 winters. Each winter is predicted by a model fitted to the others. Four more surveys are
+left out because no sensor had a usable reading that day. Units are inches.
 
-| Baseline | Mean pinball loss | Median absolute error | Coverage of 80% interval | Mean width |
+| Baseline | Mean pinball loss | Median absolute error | Coverage of 80% interval (95% range) | Mean width |
 |---|---|---|---|---|
-| Climatology (time of year only) | 8.69 | 27.0 | 72% | 81 |
-| Sensors | 3.09 | 6.4 | 78% | 27 |
-| SNODAS | 3.67 | 8.5 | 74% | 34 |
-| Sensors + SNODAS | **2.29** | 5.2 | 72% | 18 |
+| Climatology (time of year only) | 8.68 | 27.0 | 73% (58 to 86%) | 81 |
+| Sensors | 2.45 | 5.6 | 79% (68 to 88%) | 22 |
+| SNODAS | 3.94 | 9.3 | 75% (60 to 89%) | 36 |
+| Sensors + SNODAS | **2.01** | 5.2 | 73% (59 to 86%) | 16 |
 
-The intervals are somewhat too narrow, covering 72% to 78% instead of 80%. The scores that
-use sensors are slightly optimistic, because the stuck sensor rule was written after looking
-at these errors.
+* Coverage is below 80% throughout, but 22 winters are too few to say the intervals are
+  really too narrow. The ranges come from resampling whole winters.
+* The scores that use sensors are optimistic. The checks between stations were written after
+  looking at baseline errors, though their thresholds were set from the sensor records alone.
+  Without those checks the loss is 3.54 for sensors and 2.85 for sensors + SNODAS.
 
 ## Next steps
 

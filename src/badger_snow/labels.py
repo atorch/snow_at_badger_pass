@@ -19,7 +19,9 @@ from badger_snow import cdec, snodas
 
 POINTS = {
     "badger_in": (37.6619, -119.6636),
-    "peregoy_in": (37.667, -119.625),
+    # The listed longitude, -119.625, is exactly on a SNODAS cell edge, and the grid moved
+    # by 40 m on 2013-10-01. A nudge of 40 m west keeps us in the same cell throughout.
+    "peregoy_in": (37.667, -119.6255),
 }
 SURVEYS_START = date(1930, 1, 1)
 # First full water year with both SNODAS and the daily sensors.
@@ -35,17 +37,24 @@ def write_table(frame: pd.DataFrame, path: Path) -> None:
     frame.round(1).to_csv(path, date_format="%Y-%m-%d")
 
 
+def fetch_cdec(station: str, duration: str, start: date, end: date) -> pd.DataFrame:
+    """Fetch a record, refusing an empty one so that it cannot replace a good table."""
+    raw = cdec.fetch(station, duration, start, end)
+    if raw.empty:
+        raise RuntimeError(f"CDEC returned no snow depth for {station}")
+    return raw
+
+
 def build_surveys(today: date) -> pd.DataFrame:
-    raw = cdec.fetch(cdec.SURVEY_STATION, "M", SURVEYS_START, today)
+    raw = fetch_cdec(cdec.SURVEY_STATION, "M", SURVEYS_START, today)
     return raw.groupby("date")[["depth_in"]].last().sort_index()
 
 
 def build_sensors(today: date) -> pd.DataFrame:
-    columns = {
-        station: cdec.clean_sensor(cdec.fetch(station, "D", DAILY_START, today))
-        for station in cdec.SENSOR_STATIONS
+    raw = {
+        station: fetch_cdec(station, "D", DAILY_START, today) for station in cdec.SENSOR_STATIONS
     }
-    return pd.DataFrame(columns).rename_axis("date").dropna(how="all")
+    return cdec.clean_sensors(raw).rename_axis("date").dropna(how="all")
 
 
 def update_snodas(path: Path, days: pd.DatetimeIndex) -> pd.DataFrame:
@@ -57,7 +66,7 @@ def update_snodas(path: Path, days: pd.DatetimeIndex) -> pd.DataFrame:
         for day in missing:
             try:
                 new[day] = snodas.fetch(session, day.date(), POINTS)
-            except (snodas.SnodasError, requests.RequestException) as error:
+            except snodas.SnodasError as error:
                 print(f"SNODAS {day.date()}: {error}", file=sys.stderr)
     if new:
         added = pd.DataFrame.from_dict(new, orient="index")

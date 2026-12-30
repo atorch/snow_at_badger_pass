@@ -5,13 +5,17 @@ observations. It covers the exact site every day, but it is a model, not a measu
 
 Each day is a tar of about 18 MB for the whole country. The server supports byte ranges,
 so we walk the tar headers and download only the snow depth layer.
+
+A file is valid at 06:00 UTC on its date, which is 22:00 PST the evening before.
 """
 
 from __future__ import annotations
 
 import gzip
+import math
 import re
 import tarfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -60,8 +64,8 @@ class Grid:
         )
 
     def index(self, latitude: float, longitude: float) -> int:
-        column = int((longitude - self.min_x) / self.step_x)
-        row = int((self.max_y - latitude) / self.step_y)
+        column = math.floor((longitude - self.min_x) / self.step_x)
+        row = math.floor((self.max_y - latitude) / self.step_y)
         if not (0 <= column < self.columns and 0 <= row < self.rows):
             raise SnodasError(f"({latitude}, {longitude}) is outside the grid")
         return row * self.columns + column
@@ -116,4 +120,9 @@ def fetch(
             raise SnodasError("the server ignored the byte range")
         return response.content
 
-    return depths_at(*read_depth_layer(read), points)
+    try:
+        header, data = read_depth_layer(read)
+    except (tarfile.TarError, OSError, EOFError, zlib.error) as error:
+        # requests' own exceptions are OSErrors too.
+        raise SnodasError(f"could not read {url}: {error}") from error
+    return depths_at(header, data, points)

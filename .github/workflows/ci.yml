@@ -18,3 +18,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      # The capture script runs on the laptop's system Python.
+      - run: uv run --no-project --python 3.8 --with pytest python -m pytest tests/test_capture.py
+        env:
+          PYTHONPATH: src

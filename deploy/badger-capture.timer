@@ -2,8 +2,8 @@
 Description=Capture the Badger Pass webcam every 15 minutes in daylight
 
 [Timer]
-# Park time, wide enough for the longest snow-season days. Night frames show nothing.
-OnCalendar=*-*-* 06..19:00/15:00 America/Los_Angeles
+# Park time, wide enough for the longest days of the year. Night frames show nothing.
+OnCalendar=*-*-* 05..20:00/15:00 America/Los_Angeles
 RandomizedDelaySec=60
 
 [Install]

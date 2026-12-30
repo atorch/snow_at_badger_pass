@@ -46,7 +46,6 @@ def climatology(train: pd.Series, dates: pd.DatetimeIndex) -> np.ndarray:
 def load(directory: Path) -> pd.DataFrame:
     """One row per survey that has both a sensor reading and a SNODAS value."""
     surveys = read_table(directory / "surveys.csv")
-    # The median across stations shrugs off a bad reading that survived cleaning.
     sensors = read_table(directory / "sensors.csv").median(axis=1).rename("sensors")
     snodas = read_table(directory / "snodas.csv")["peregoy_in"].rename("snodas")
     return surveys.join([sensors, snodas], how="inner").dropna()
@@ -88,6 +87,17 @@ def score(actual: pd.Series, predicted: np.ndarray) -> dict[str, float]:
     }
 
 
+def coverage_range(data: pd.DataFrame, predicted: np.ndarray) -> tuple[float, float]:
+    """95% range for coverage. Resamples whole winters, since errors persist within one."""
+    actual = data["depth_in"].to_numpy()
+    covered = (predicted[:, 0] <= actual) & (actual <= predicted[:, -1])
+    by_year = pd.Series(covered).groupby(water_year(data.index)).agg(["sum", "size"]).to_numpy()
+    draws = np.random.default_rng(0).integers(0, len(by_year), (10_000, len(by_year)))
+    totals = by_year[draws].sum(axis=1)
+    low, high = np.quantile(totals[:, 0] / totals[:, 1], [0.025, 0.975])
+    return float(low), float(high)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--labels", type=Path, default=Path("labels"))
@@ -96,10 +106,14 @@ def main(argv: list[str] | None = None) -> int:
     data = load(args.labels)
     years = np.unique(water_year(data.index))
     print(f"{len(data)} surveys over {len(years)} water years ({years[0]}-{years[-1]})\n")
-    results = {
-        name: score(data["depth_in"], cross_validate(data, features))
-        for name, features in MODELS.items()
-    }
+    results = {}
+    for name, features in MODELS.items():
+        predicted = cross_validate(data, features)
+        low, high = coverage_range(data, predicted)
+        results[name] = score(data["depth_in"], predicted) | {
+            "coverage_low": low,
+            "coverage_high": high,
+        }
     print(pd.DataFrame(results).T.round(2).to_string())
     return 0
 

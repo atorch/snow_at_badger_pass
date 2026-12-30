@@ -3,5 +3,7 @@ Description=Save the current Badger Pass webcam frame
 
 [Service]
 Type=oneshot
+# A hung run would otherwise block every later one.
+TimeoutStartSec=5min
 ExecStart=/usr/bin/python3 %h/.local/share/badger-snow/capture.py
 Nice=10

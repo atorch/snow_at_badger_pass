@@ -5,6 +5,7 @@ from datetime import date
 
 import numpy as np
 import pytest
+import requests
 
 from badger_snow import snodas
 
@@ -65,9 +66,36 @@ def test_no_data_is_nan():
     assert np.isnan(snodas.depths_at(HEADER, GRID.tobytes(), {"x": (36.7, -118.7)})["x"])
 
 
-def test_point_outside_the_grid_is_an_error():
+@pytest.mark.parametrize("point", [(38.1, -119.9), (36.4, -119.9), (37.9, -120.1), (37.9, -117.9)])
+def test_point_just_outside_the_grid_is_an_error(point):
     with pytest.raises(snodas.SnodasError):
-        snodas.depths_at(HEADER, GRID.tobytes(), {"x": (40.0, -119.3)})
+        snodas.depths_at(HEADER, GRID.tobytes(), {"x": point})
+
+
+class FakeSession:
+    def __init__(self, blob):
+        self.blob = blob
+
+    def get(self, url, headers, timeout):
+        first, last = map(int, headers["Range"].removeprefix("bytes=").split("-"))
+        response = requests.Response()
+        response.status_code = 206
+        response._content = self.blob[first : last + 1]
+        return response
+
+
+def test_fetch_reads_a_day():
+    session = FakeSession(archive({"ssmv11036": GRID}))
+    assert snodas.fetch(session, date(2026, 12, 30), {"x": (37.3, -119.3)}) == {"x": 10.0}
+
+
+def test_corrupt_archives_are_reported_as_snodas_errors():
+    bad_header = b"garbage!" * 200
+    bad_gzip = bytearray(archive({"ssmv11036": GRID}))
+    bad_gzip[snodas.BLOCK : snodas.BLOCK + 20] = b"x" * 20
+    for blob in (bad_header, bytes(bad_gzip)):
+        with pytest.raises(snodas.SnodasError):
+            snodas.fetch(FakeSession(blob), date(2026, 12, 30), {"x": (37.3, -119.3)})
 
 
 def test_tar_url():

@@ -32,5 +32,6 @@ line-length = 100
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
-# Runs under the system Python 3.8, outside the project environment.
+# These also run under the system Python 3.8, outside the project environment.
 "src/badger_snow/capture.py" = ["UP"]
+"tests/test_capture.py" = ["UP"]

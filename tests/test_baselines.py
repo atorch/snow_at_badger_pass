@@ -67,3 +67,25 @@ def test_predictions_are_ordered_and_not_negative(surveys):
         predicted = baselines.cross_validate(surveys, features)
         assert (np.diff(predicted, axis=1) >= 0).all()
         assert (predicted >= 0).all()
+
+
+def test_coverage_range_treats_a_winter_as_one_observation():
+    dates = pd.DatetimeIndex([f"{y}-02-{d:02d}" for y in range(2001, 2021) for d in range(1, 11)])
+    data = pd.DataFrame({"depth_in": [float(d.year % 5 == 0) for d in dates]}, index=dates)
+    low, high = baselines.coverage_range(data, np.zeros((len(data), 3)))
+    # 80% of winters are covered, each all or nothing. With 200 independent surveys the
+    # range would be about 0.74 to 0.86.
+    assert low < 0.65 and high > 0.92
+
+
+def test_load_joins_the_survey_with_values_for_the_same_place_and_day(tmp_path):
+    (tmp_path / "surveys.csv").write_text("date,depth_in\n2026-01-29,20\n2026-02-23,56\n")
+    (tmp_path / "sensors.csv").write_text(
+        "date,GIN,STR,CHM\n2026-01-28,1,1,1\n2026-01-29,10,30,\n2026-02-23,,,\n"
+    )
+    (tmp_path / "snodas.csv").write_text(
+        "date,badger_in,peregoy_in\n2026-01-29,99,22\n2026-02-23,99,50\n"
+    )
+    data = baselines.load(tmp_path)
+    assert data.index.tolist() == [pd.Timestamp("2026-01-29")]
+    assert data.iloc[0].to_dict() == {"depth_in": 20, "sensors": 20, "snodas": 22}

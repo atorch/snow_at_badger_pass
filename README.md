@@ -3,9 +3,10 @@
 Can a model look at the [Badger Pass webcam](https://www.nps.gov/media/webcam/view.htm?id=81B46503-1DD8-B71B-0BABF33689031F0B&r=/yose/learn/photosmultimedia/webcams.htm)
 in Yosemite and give a prediction interval for the depth of the snowpack?
 
-**Status:** there is no image model yet, because no public archive of past frames has turned
-up. This repo captures frames from now on, builds the depth labels, and scores baselines that
-do not use images. An image model has to be compared with those.
+**Status:** the image pipeline runs, but there are not enough frames yet to train or judge a
+real model, because no public archive of past frames has turned up. This repo captures frames
+from now on, builds the depth labels, and scores baselines that do not use images. An image
+model has to be compared with those.
 
 ## Images
 
@@ -83,18 +84,42 @@ Treat these as estimates, not measurements. They assume that what holds at Pereg
 holds 3.4 km away, and in early winter, when there are no surveys. An image model trained on
 them learns to imitate this baseline, so only surveys can show whether it does any better.
 
+## Image model
+
+```
+uv sync --all-extras                      # adds PyTorch, CPU only
+uv run badger-image-model                 # captured frames
+uv run badger-image-model --synthetic     # drawn frames with a known depth
+```
+
+A ResNet-18 pretrained on ImageNet turns each frame into features and stays frozen. Only a
+linear layer on top is trained, with pinball loss, to predict the 10th, 50th and 90th
+percentiles. The loss averages over each label's own interval, so labels are not treated as
+exact.
+
+* **The banner is cropped off.** It prints the date on every frame, and a model could read that
+  instead of looking at the snow.
+* **Scores use blocks of consecutive days held out from fitting**, never random frames.
+* **With fewer than 20 days of frames there is no score.** The model is fitted to every frame,
+  which shows that the code runs and nothing more.
+
+Synthetic frames check that the training code can learn. On 300 of them, the held-out loss is
+3.24 inches, against 9.60 for a constant prediction, and 95% of the 80% intervals contain the
+true depth. With other random seeds that was 84 to 92%, so the intervals are a little wide.
+These frames are far easier than real ones, so this says nothing about real accuracy.
+
 ## Next steps
 
 1. Collect frames, including bare ground, storms, fog and a full melt.
-2. Start with a small quantile head on a frozen pretrained network. Frames from one winter are
-   highly correlated, so the effective sample size is closer to the number of storms than the
-   number of frames. Hold out whole blocks of time, never random frames.
-3. Compare it with climatology and with the labels' own error against the surveys.
+2. Once there are 20 or more days, compare the image model with a constant prediction, and
+   check the brightness limit for night frames. Frames from one winter are highly correlated,
+   so the effective sample size is closer to the number of storms than the number of frames.
+3. Compare it with climatology, and with the labels' own error against the surveys.
 
 ## Development
 
 ```
-uv sync
+uv sync --all-extras
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```

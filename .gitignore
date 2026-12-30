@@ -1,0 +1,12 @@
+# Captured frames live outside the repo (see README), but never commit any by accident:
+# the images belong to the webcam operator and this repo is public.
+*.jpg
+*.jpeg
+/data/
+/reports/
+
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/

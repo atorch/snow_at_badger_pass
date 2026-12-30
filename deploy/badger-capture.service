@@ -1,0 +1,7 @@
+[Unit]
+Description=Save the current Badger Pass webcam frame
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/badger-snow/capture.py
+Nice=10

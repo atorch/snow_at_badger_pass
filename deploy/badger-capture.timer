@@ -1,0 +1,10 @@
+[Unit]
+Description=Capture the Badger Pass webcam every 15 minutes in daylight
+
+[Timer]
+# Park time, wide enough for the longest snow-season days. Night frames show nothing.
+OnCalendar=*-*-* 06..19:00/15:00 America/Los_Angeles
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

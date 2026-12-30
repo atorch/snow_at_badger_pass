@@ -21,11 +21,11 @@ Y-axis resolution: 0.50000000000000
 GRID = np.array([[0, 1, 2, 3], [10, 254, 12, 13], [20, 21, -9999, 23]], dtype=">i2")
 
 
-def archive(codes):
+def archive(codes, header=HEADER):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for code, grid in codes.items():
-            for suffix, body in ((".dat.gz", grid.tobytes()), (".txt.gz", HEADER.encode())):
+            for suffix, body in ((".dat.gz", grid.tobytes()), (".txt.gz", header.encode())):
                 body = gzip.compress(body)
                 info = tarfile.TarInfo(f"us_{code}tS__T0001TTNATS2026123005HP001{suffix}")
                 info.size = len(body)
@@ -93,7 +93,8 @@ def test_corrupt_archives_are_reported_as_snodas_errors():
     bad_header = b"garbage!" * 200
     bad_gzip = bytearray(archive({"ssmv11036": GRID}))
     bad_gzip[snodas.BLOCK : snodas.BLOCK + 20] = b"x" * 20
-    for blob in (bad_header, bytes(bad_gzip)):
+    bad_number = archive({"ssmv11036": GRID}, HEADER.replace("rows: 3", "rows: three"))
+    for blob in (bad_header, bytes(bad_gzip), bad_number):
         with pytest.raises(snodas.SnodasError):
             snodas.fetch(FakeSession(blob), date(2026, 12, 30), {"x": (37.3, -119.3)})
 

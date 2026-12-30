@@ -14,6 +14,7 @@ dependencies = [
 [project.scripts]
 badger-labels = "badger_snow.labels:main"
 badger-baselines = "badger_snow.baselines:main"
+badger-daily = "badger_snow.daily:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]

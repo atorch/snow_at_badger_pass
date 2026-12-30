@@ -121,8 +121,7 @@ def fetch(
         return response.content
 
     try:
-        header, data = read_depth_layer(read)
-    except (tarfile.TarError, OSError, EOFError, zlib.error) as error:
+        return depths_at(*read_depth_layer(read), points)
+    except (tarfile.TarError, OSError, EOFError, ValueError, zlib.error) as error:
         # requests' own exceptions are OSErrors too.
         raise SnodasError(f"could not read {url}: {error}") from error
-    return depths_at(header, data, points)

@@ -110,11 +110,13 @@ def is_erratic(depth: pd.Series) -> pd.Series:
 
 
 def is_stuck(depth: pd.Series, others: pd.Series) -> pd.Series:
-    """Mark long runs of one repeated value that the other stations contradict.
+    """Mark long runs of one repeated value that do not fit the other stations.
 
-    Missing days do not end a run. A run of bare ground is contradicted by deep snow
+    Missing days do not end a run. A run of bare ground is kept unless there was deep snow
     elsewhere in January to March; later on, low sites really do melt out first. A run at
-    any other depth is contradicted if the snow elsewhere was changing.
+    any other depth is kept only if the other stations confirm it, by holding still at a
+    similar depth. With no other station reporting it is dropped, because a missing label
+    does less harm than a wrong one.
     """
     values = depth.dropna()
     others = others.reindex(values.index)
@@ -123,11 +125,10 @@ def is_stuck(depth: pd.Series, others: pd.Series) -> pd.Series:
     deep_elsewhere = ((others >= DEEP_IN) & midwinter).groupby(run).transform("sum")
     by_run = others.groupby(run)
     spread = by_run.transform("quantile", 0.9) - by_run.transform("quantile", 0.1)
+    confirmed = (spread <= STILL_IN) & ((values - by_run.transform("median")).abs() <= DEEP_IN)
     long = values.groupby(run).transform("size") >= STUCK_READINGS
-    contradicted = (deep_elsewhere >= STUCK_READINGS).where(
-        values <= BARE_IN, ~(spread <= STILL_IN)
-    )
-    return (long & contradicted).reindex(depth.index, fill_value=False)
+    does_not_fit = (deep_elsewhere >= STUCK_READINGS).where(values <= BARE_IN, ~confirmed)
+    return (long & does_not_fit).reindex(depth.index, fill_value=False)
 
 
 def clean_sensors(raw: dict[str, pd.DataFrame]) -> pd.DataFrame:

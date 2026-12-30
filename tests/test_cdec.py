@@ -89,6 +89,15 @@ def test_steady_snow_in_a_dry_spell_is_kept():
     assert clean([12] * 20, start="2011-12-05", others=[6, 7] * 10).notna().all()
 
 
+def test_sensor_frozen_deep_while_others_are_bare_is_removed():
+    # Ostrander Lake, July 2016.
+    assert clean([61] * 25, start="2016-07-11", station="STR", others=[0] * 25).isna().all()
+
+
+def test_frozen_reading_that_nothing_confirms_is_removed():
+    assert clean([60] * 20, others=[float("nan")] * 20).isna().all()
+
+
 def test_bare_ground_is_kept_when_other_stations_are_bare_too():
     # Surveyors found no snow at Peregoy Meadows in February and March 2015.
     assert (clean([0] * 40, start="2015-02-10", others=[0, 3] * 20) == 0).all()

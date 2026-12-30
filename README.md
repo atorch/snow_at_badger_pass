@@ -104,7 +104,7 @@ exact.
   which shows that the code runs and nothing more.
 
 Synthetic frames check that the training code can learn. On 300 of them, the held-out loss is
-3.24 inches, against 9.60 for a constant prediction, and 95% of the 80% intervals contain the
+3.24 inches, against 9.51 for a constant prediction, and 95% of the 80% intervals contain the
 true depth. With other random seeds that was 84 to 92%, so the intervals are a little wide.
 These frames are far easier than real ones, so this says nothing about real accuracy.
 

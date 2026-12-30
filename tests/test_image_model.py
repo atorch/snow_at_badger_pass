@@ -27,6 +27,14 @@ def test_without_information_the_model_learns_the_labels_interval():
     np.testing.assert_allclose(predicted[0], [20, 30, 45], atol=1.5)
 
 
+def test_a_model_without_information_does_not_beat_the_constant():
+    dates = pd.Series(pd.date_range("2026-01-01", periods=30))
+    rng = np.random.default_rng(0)
+    labels = rng.uniform(20, 80, 30)[:, None] + [-10.0, 0.0, 15.0]
+    loss = m.cross_validate(np.zeros((30, 4)), labels, dates)["loss_against_labels_in"]
+    assert loss["image model"] == pytest.approx(loss["constant"], rel=0.05)
+
+
 def test_predictions_do_not_cross_far_from_the_training_data():
     rng = np.random.default_rng(0)
     features = rng.normal(size=(40, 8))

@@ -49,7 +49,7 @@ def test_dataset_pairs_each_daylight_frame_with_its_label(tmp_path):
         "20261229T180000Z.jpg",
         "20261230T180000Z.jpg",
     ]
-    assert len(pictures) == 2
+    assert len(list(pictures)) == 2
     assert labels.tolist() == [[20, 29, 36], [27, 36, 43]]
 
 
@@ -58,4 +58,22 @@ def test_no_usable_frames_gives_an_empty_dataset(tmp_path, names):
     for name in names:
         save_frame(tmp_path, name)
     frames, pictures, labels = images.load_dataset(tmp_path, DAILY)
-    assert frames.empty and pictures == [] and len(labels) == 0
+    assert frames.empty and list(pictures) == [] and len(labels) == 0
+
+
+def test_pictures_are_only_loaded_when_used(tmp_path, monkeypatch):
+    loaded = []
+    monkeypatch.setattr(images, "load_image", loaded.append)
+    save_frame(tmp_path, "20261229T180000Z.jpg")
+    save_frame(tmp_path, "20261230T180000Z.jpg")
+    _, pictures, _ = images.load_dataset(tmp_path, DAILY)
+    assert len(loaded) == 0
+    next(pictures)
+    assert len(loaded) == 1
+
+
+def test_a_bright_banner_does_not_make_a_night_frame_light(tmp_path):
+    night = save_frame(tmp_path, "night.jpg", brightness=int(images.MIN_BRIGHTNESS) - 2)
+    day = save_frame(tmp_path, "day.jpg", brightness=int(images.MIN_BRIGHTNESS) + 2)
+    assert images.is_dark(night)
+    assert not images.is_dark(day)

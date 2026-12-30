@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -42,19 +43,24 @@ def load_image(path: Path) -> Image.Image:
     return cropped.resize(MODEL_SIZE, Image.Resampling.BILINEAR)
 
 
-def is_dark(image: Image.Image) -> bool:
-    return ImageStat.Stat(image.convert("L")).mean[0] < MIN_BRIGHTNESS
+def is_dark(path: Path) -> bool:
+    with Image.open(path) as image:
+        image.draft("L", (image.width // 8, image.height // 8))  # a fast, reduced decode
+        top = round(BANNER_FRACTION * image.height)
+        gray = image.convert("L").crop((0, top, image.width, image.height))
+    return ImageStat.Stat(gray).mean[0] < MIN_BRIGHTNESS
 
 
 def load_dataset(
     frames_dir: Path, daily: pd.DataFrame
-) -> tuple[pd.DataFrame, list[Image.Image], np.ndarray]:
-    """Return usable frames, their images, and low, median and high depth for each."""
+) -> tuple[pd.DataFrame, Iterator[Image.Image], np.ndarray]:
+    """Return usable frames, their pictures, and low, median and high depth for each.
+
+    Pictures are loaded as they are used, because a whole season does not fit in memory.
+    """
     frames = find_frames(frames_dir)
     frames = frames[frames["date"].isin(daily.index)]
-    images = [load_image(path) for path in frames["path"]]
-    light = np.array([not is_dark(image) for image in images], dtype=bool)
-    frames = frames[light].reset_index(drop=True)
-    images = [image for image, keep in zip(images, light, strict=True) if keep]
+    dark = np.array([is_dark(path) for path in frames["path"]], dtype=bool)
+    frames = frames[~dark].reset_index(drop=True)
     labels = daily.loc[frames["date"], ["low_in", "median_in", "high_in"]].to_numpy(float)
-    return frames, images, labels
+    return frames, map(load_image, frames["path"]), labels

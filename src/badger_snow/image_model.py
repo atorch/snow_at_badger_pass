@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Iterable
+from itertools import batched
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +41,7 @@ LABEL_WEIGHTS = (0.3, 0.4, 0.3)
 STEPS = 200
 LEARNING_RATE = 0.01
 WEIGHT_DECAY = 1.0
+BATCH = 16
 BLOCKS = 5
 MIN_DAYS_TO_SCORE = 20
 
@@ -50,13 +53,11 @@ def build_backbone(pretrained: bool = True) -> nn.Module:
 
 
 @torch.inference_mode()
-def extract_features(backbone: nn.Module, frames: list[Image.Image], batch: int = 16) -> np.ndarray:
+def extract_features(backbone: nn.Module, pictures: Iterable[Image.Image]) -> np.ndarray:
+    """Turn pictures into features, holding only one batch of pictures at a time."""
     outputs = []
-    for start in range(0, len(frames), batch):
-        tensors = [
-            normalize(to_tensor(frame), IMAGENET_MEAN, IMAGENET_STD)
-            for frame in frames[start : start + batch]
-        ]
+    for batch in batched(pictures, BATCH, strict=False):
+        tensors = [normalize(to_tensor(picture), IMAGENET_MEAN, IMAGENET_STD) for picture in batch]
         outputs.append(backbone(torch.stack(tensors)).numpy())
     return np.concatenate(outputs)
 
@@ -74,6 +75,12 @@ def label_loss(predicted: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
     return (loss * weights).sum(dim=2).mean(dim=1)
 
 
+def label_quantiles(labels: np.ndarray) -> np.ndarray:
+    """Quantiles of depth over all frames, including the spread within each label."""
+    counts = [round(10 * weight) for weight in LABEL_WEIGHTS]
+    return np.quantile(np.repeat(labels, counts, axis=1), QUANTILES)
+
+
 class QuantileHead(nn.Module):
     """A linear layer whose three outputs cannot cross.
 
@@ -86,8 +93,7 @@ class QuantileHead(nn.Module):
         self.register_buffer("mean", torch.tensor(features.mean(axis=0), dtype=torch.float32))
         self.register_buffer("std", torch.tensor(features.std(axis=0) + 1e-3, dtype=torch.float32))
         self.scale = max(float(labels.std()), 1.0)
-        counts = [round(10 * weight) for weight in LABEL_WEIGHTS]
-        low, self.center, high = np.quantile(np.repeat(labels, counts, axis=1), QUANTILES)
+        low, self.center, high = label_quantiles(labels)
         self.linear = nn.Linear(features.shape[1], len(QUANTILES))
         nn.init.zeros_(self.linear.weight)
         gaps = torch.tensor([self.center - low, high - self.center]) / self.scale
@@ -148,7 +154,7 @@ def cross_validate(
     for block in np.unique(blocks):
         held_out = blocks == block
         model[held_out] = predict(fit(features[~held_out], labels[~held_out]), features[held_out])
-        constant[held_out] = np.quantile(labels[~held_out][:, 1], QUANTILES)
+        constant[held_out] = label_quantiles(labels[~held_out])
     rows = {}
     for name, predicted in {"constant": constant, "image model": model}.items():
         loss = label_loss(torch.tensor(predicted), torch.tensor(labels))

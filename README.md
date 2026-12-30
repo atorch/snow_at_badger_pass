@@ -73,14 +73,23 @@ left out because no sensor had a usable reading that day. Units are inches.
   looking at baseline errors, though their thresholds were set from the sensor records alone.
   Without those checks the loss is 3.54 for sensors and 2.85 for sensors + SNODAS.
 
+### Daily estimates for Badger Pass
+
+`uv run badger-daily` writes `labels/daily.csv`, one estimate with an 80% interval per day, to
+label the frames with. It applies the sensors + SNODAS baseline to the SNODAS value at Badger
+Pass. For 30 December 2026 it gives 36 inches, with an interval of 27 to 43.
+
+Treat these as estimates, not measurements. They assume that what holds at Peregoy Meadows
+holds 3.4 km away, and in early winter, when there are no surveys. An image model trained on
+them learns to imitate this baseline, so only surveys can show whether it does any better.
+
 ## Next steps
 
 1. Collect frames, including bare ground, storms, fog and a full melt.
-2. Label each day with the sensors + SNODAS model and its interval.
-3. Start with a small quantile head on a frozen pretrained network. Frames from one winter are
+2. Start with a small quantile head on a frozen pretrained network. Frames from one winter are
    highly correlated, so the effective sample size is closer to the number of storms than the
    number of frames. Hold out whole blocks of time, never random frames.
-4. Compare it with climatology and with the labels' own error against the surveys.
+3. Compare it with climatology and with the labels' own error against the surveys.
 
 ## Development
 
